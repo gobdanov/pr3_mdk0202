@@ -1,18 +1,7 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Net;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
 using Newtonsoft.Json;
 
 namespace SnakeWPF.Pages
@@ -28,14 +17,13 @@ namespace SnakeWPF.Pages
         }
         private void StartGame(object sender, RoutedEventArgs e)
         {
+            // В Home.StartGame:
+            MainWindow.remotePort = 5001; // Сервер всегда на 5001
+            MainWindow.mainWindow.ViewModelUserSettings.Port = port.Text; // Порт клиента (5000 или 5002)
             if (MainWindow.mainWindow.receivingUdpClient != null)
                 MainWindow.mainWindow.receivingUdpClient.Close();
 
-            if (MainWindow.mainWindow.tRec != null)
-                MainWindow.mainWindow.tRec.Abort();
-
             IPAddress UserIPAddress;
-
             if (!IPAddress.TryParse(ip.Text, out UserIPAddress))
             {
                 MessageBox.Show("Please use the IP address in the format X.X.X.X.");
@@ -43,20 +31,24 @@ namespace SnakeWPF.Pages
             }
 
             int UserPort;
-
             if (!int.TryParse(port.Text, out UserPort))
             {
                 MessageBox.Show("Please use the port as a number.");
                 return;
             }
 
-            MainWindow.mainWindow.StartReceiver();
-
+            // Клиент слушает на СВОЕМ порту (UserPort)
             MainWindow.mainWindow.ViewModelUserSettings.IPAddress = ip.Text;
-
             MainWindow.mainWindow.ViewModelUserSettings.Port = port.Text;
-
             MainWindow.mainWindow.ViewModelUserSettings.Name = name.Text;
+
+            // Сервер находится на 127.0.0.1:5001 (ЗАХАРДКОДЬ или добавь поле)
+            MainWindow.remoteIPAddress = UserIPAddress;
+            MainWindow.remotePort = 5001; // <-- ВАЖНО: отправляем на сервер (5001), а не на свой порт!
+
+            MainWindow.mainWindow.viewModelGames = null;
+
+            MainWindow.mainWindow.StartReceiver();
 
             MainWindow.Send("/start|" + JsonConvert.SerializeObject(MainWindow.mainWindow.ViewModelUserSettings));
         }

@@ -38,7 +38,7 @@ namespace SnakeWPF
 
         public ViewModelUserSettings ViewModelUserSettings = new ViewModelUserSettings();
 
-        public ViewModelGames ViewModelGames = null;
+        public ViewModelGames viewModelGames = null;
 
         public static IPAddress remoteIPAddress = IPAddress.Parse("127.0.0.1");
 
@@ -51,12 +51,6 @@ namespace SnakeWPF
         public Pages.Home Home = new Pages.Home();
 
         public Pages.Game Game = new Pages.Game();
-        public void StartReceiver()
-        {
-            tRec = new Thread(new ThreadStart(Receiver));
-            tRec.Start();
-
-        }
         public void OpenPage(Page PageOpen)
         {
             DoubleAnimation startAnimation = new DoubleAnimation();
@@ -78,46 +72,77 @@ namespace SnakeWPF
 
             frame.BeginAnimation(OpacityProperty, startAnimation);
         }
+        public void StartReceiver()
+        {
+            tRec = new Thread(new ThreadStart(Receiver));
+            tRec.IsBackground = true; // Чтобы приложение закрывалось корректно
+            tRec.Start();
+        }
+
         public void Receiver()
         {
-            receivingUdpClient = new UdpClient(int.Parse(ViewModelUserSettings.Port));
+            int port;
+            if (!int.TryParse(ViewModelUserSettings.Port, out port))
+                return;
+
+            receivingUdpClient = new UdpClient(port);
             IPEndPoint RemoteIpEndPoint = null;
+            bool gameOpened = false;
 
-            try
+            while (true)
             {
-                while (true)
+                try
                 {
-                    byte[] receiveBytes = receivingUdpClient.Receive(
-                        ref RemoteIpEndPoint);
-
+                    byte[] receiveBytes = receivingUdpClient.Receive(ref RemoteIpEndPoint);
                     string returnData = Encoding.UTF8.GetString(receiveBytes);
 
-                    if (ViewModelGames == null)
+                    // ЖЕСТКАЯ ПРОВЕРКА: если пакет не начинается с '{', это не JSON (например, эхо /start)
+                    if (string.IsNullOrWhiteSpace(returnData) || !returnData.TrimStart().StartsWith("{"))
                     {
-                        Dispatcher.Invoke(() =>
-                        {
-                            OpenPage(Game);
-                        });
+                        Debug.WriteLine("Игнорируем не-JSON пакет: " + returnData);
+                        continue;
                     }
 
-                    ViewModelGames = JsonConvert.DeserializeObject<ViewModelGames>(returnData.ToString());
-
-                    if (ViewModelGames.SnakesPlayers.GameOver)
+                    ViewModelGames parsed = null;
+                    try
                     {
-                        Dispatcher.Invoke(() =>
-                        {
-                            OpenPage(new Pages.EndGame());
-                        });
+                        parsed = JsonConvert.DeserializeObject<ViewModelGames>(returnData);
+                    }
+                    catch (JsonException jsonEx)
+                    {
+                        Debug.WriteLine("Ошибка парсинга JSON: " + jsonEx.Message + "\nПакет: " + returnData);
+                        continue;
+                    }
+
+                    if (parsed?.SnakesPlayers == null)
+                        continue;
+
+                    if (!gameOpened)
+                    {
+                        Dispatcher.Invoke(() => OpenPage(Game));
+                        gameOpened = true;
+                    }
+
+                    viewModelGames = parsed;
+
+                    if (viewModelGames.SnakesPlayers.GameOver)
+                    {
+                        Dispatcher.Invoke(() => OpenPage(new Pages.EndGame()));
+                        break;
                     }
                     else
                     {
-                        Game.CreateUI();
+                        Dispatcher.Invoke(() => Game.CreateUI());
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Возникло исключение: " + ex.ToString() + "\n " + ex.Message);
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("Ошибка в Receiver: " + ex.Message);
+                }
             }
         }
         public static void Send(string datagram)
@@ -144,7 +169,7 @@ namespace SnakeWPF
         {
             if (!string.IsNullOrEmpty(ViewModelUserSettings.IPAddress) &&
                 !string.IsNullOrEmpty(ViewModelUserSettings.Port) &&
-                (ViewModelGames != null && !ViewModelGames.SnakesPlayers.GameOver))
+                (viewModelGames != null && !viewModelGames.SnakesPlayers.GameOver))
             {
                 if (e.Key == Key.Up)
                     Send($"Up|{JsonConvert.SerializeObject(ViewModelUserSettings)}");
@@ -165,5 +190,5 @@ namespace SnakeWPF
             tRec.Abort();
         }
     }
-   
+
 }
