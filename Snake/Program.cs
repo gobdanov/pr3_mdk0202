@@ -20,7 +20,7 @@ namespace Snake
         public static List<ViewModelGames> viewModelGames = new List<ViewModelGames>();
         public static int localport = 5001;
         public static int MaxSpeed = 15;
-        public static int _nextSnakeId = 1; // Стартуем с 1, чтобы 0 не путался с "пустым" ID
+        public static int _nextSnakeId = 1; 
         static void Main(string[] args)
         {
             try
@@ -40,41 +40,29 @@ namespace Snake
 
         private static void Send()
         {
-            // Вставь это ПЕРЕД Send(); (вне цикла foreach, либо в конце цикла)
-            if (remoteIpAddress.Count > 0)
-            {
-                var debugGame = viewModelGames.Find(x => x.IdSnake == remoteIpAddress[0].IdSnake);
-                if (debugGame != null)
-                {
-                    Console.WriteLine($"[DEBUG] Голова змейки: X={debugGame.SnakesPlayers.points[0].X}, Y={debugGame.SnakesPlayers.points[0].Y}, Dir={debugGame.SnakesPlayers.direction}");
-                }
-            }
-            foreach (ViewModelUserSettings User in remoteIpAddress)
+            if (remoteIpAddress.Count == 0) return;
+
+            // Сериализуем СПИСОК всех игр
+            string json = JsonConvert.SerializeObject(viewModelGames);
+            byte[] bytes = Encoding.UTF8.GetBytes(json);
+
+            foreach (ViewModelUserSettings User in remoteIpAddress.ToList())
             {
                 UdpClient sender = new UdpClient();
-                IPEndPoint endPoint = new IPEndPoint(
-                    IPAddress.Parse(User.IPAddress),
-                    int.Parse(User.Port));
+                IPEndPoint endPoint = new IPEndPoint(IPAddress.Parse(User.IPAddress), int.Parse(User.Port));
                 try
                 {
-                    byte[] bytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(viewModelGames.Find(x => x.IdSnake == User.IdSnake)));
-
                     sender.Send(bytes, bytes.Length, endPoint);
-
-                    Console.ForegroundColor = ConsoleColor.Yellow;
-                    Console.WriteLine($"Отпраавил данные пользователю: {User.IPAddress}:{User.Port}");
                 }
                 catch (Exception ex)
                 {
-                    Console.ForegroundColor = ConsoleColor.Red;
-                    Console.WriteLine("Возникло исключение: " + ex.ToString() + "\n  " + ex.Message);
+                    Console.WriteLine("Ошибка отправки: " + ex.Message);
                 }
                 finally
                 {
                     sender.Close();
                 }
             }
-
         }
 
         public static void Reciever()
@@ -94,7 +82,6 @@ namespace Snake
                     string returnData = Encoding.UTF8.GetString(recieveBytes);
 
                     Console.ForegroundColor = ConsoleColor.Green;
-                    Console.WriteLine("Получил команду: " + returnData.ToString());
 
                     if (returnData.ToString().Contains("/start"))
                     {
@@ -103,11 +90,10 @@ namespace Snake
 
                         Console.WriteLine($"подключился пользователь: {viewModelUserSettings.IPAddress}: {viewModelUserSettings.Port}");
 
-                        // 1. Создаем змейку (получаем ID)
-                        int id = AddSnake();
+                        int id = AddSnake(viewModelUserSettings.Name);
                         viewModelUserSettings.IdSnake = id;
+                        remoteIpAddress.Add(viewModelUserSettings);
 
-                        // 2. Только теперь добавляем пользователя
                         remoteIpAddress.Add(viewModelUserSettings);
                     }
                     else
@@ -116,13 +102,11 @@ namespace Snake
 
                         ViewModelUserSettings viewModelUserSettings = JsonConvert.DeserializeObject<ViewModelUserSettings>(dataMessage[1]);
 
-                        // 1. Ищем пользователя по IP и порту
                         var user = remoteIpAddress.Find(x => x.IPAddress == viewModelUserSettings.IPAddress
                                                           && x.Port == viewModelUserSettings.Port);
 
                         if (user != null)
                         {
-                            // 2. Ищем ИГРУ этого пользователя по IdSnake (а не по индексу!)
                             var game = viewModelGames.Find(x => x.IdSnake == user.IdSnake);
 
                             if (game != null)
@@ -162,7 +146,7 @@ namespace Snake
             }
         }
 
-        public static int AddSnake()
+        public static int AddSnake(string playerName)
         {
             ViewModelGames viewModelGamesPlayer = new ViewModelGames();
             viewModelGamesPlayer.SnakesPlayers = new Snakes()
@@ -177,12 +161,11 @@ namespace Snake
             };
             viewModelGamesPlayer.Points = new Snakes.Point(new Random().Next(10, 783), new Random().Next(10, 410));
 
-            // ВАЖНО: Присваиваем уникальный ID
+            viewModelGamesPlayer.Name = playerName;
             viewModelGamesPlayer.IdSnake = _nextSnakeId++;
 
             viewModelGames.Add(viewModelGamesPlayer);
-
-            return viewModelGamesPlayer.IdSnake; // Возвращаем именно ID, а не индекс
+            return viewModelGamesPlayer.IdSnake;
         }
 
         public static void Timer()
@@ -191,11 +174,9 @@ namespace Snake
             {
                 try
                 {
-                    Thread.Sleep(100);
+                    Thread.Sleep(130);
 
-                    // 1. Обработка мертвых змеек
                     List<ViewModelGames> RemoteSnakes = viewModelGames.FindAll(x => x.SnakesPlayers.GameOver);
-
                     if (RemoteSnakes.Count > 0)
                     {
                         foreach (ViewModelGames DeadSnake in RemoteSnakes)
@@ -203,7 +184,6 @@ namespace Snake
                             var user = remoteIpAddress.Find(x => x.IdSnake == DeadSnake.IdSnake);
                             if (user != null)
                             {
-                                Console.ForegroundColor = ConsoleColor.Green;
                                 Console.WriteLine($"Отключил пользователя: {user.IPAddress}: {user.Port}");
                                 remoteIpAddress.RemoveAll(x => x.IdSnake == DeadSnake.IdSnake);
                             }
@@ -211,107 +191,82 @@ namespace Snake
                         viewModelGames.RemoveAll(x => x.SnakesPlayers.GameOver);
                     }
 
-                    // 2. Движение и логика для каждого живого игрока
                     foreach (ViewModelUserSettings User in remoteIpAddress.ToList())
                     {
-                        var game = viewModelGames.Find(x => x.IdSnake == User.IdSnake);
-                        if (game == null) continue;
-
-                        Snakes Snake = game.SnakesPlayers;
-
-                        // --- ДВИЖЕНИЕ ---
-                        for (int i = Snake.points.Count - 1; i >= 0; i--)
+                        try
                         {
-                            if (i != 0)
+                            var game = viewModelGames.Find(x => x.IdSnake == User.IdSnake);
+                            if (game == null) continue;
+
+                            Snakes Snake = game.SnakesPlayers;
+                            if (Snake.points == null || Snake.points.Count == 0) continue;
+
+                            // ДВИЖЕНИЕ
+                            for (int i = Snake.points.Count - 1; i >= 0; i--)
                             {
-                                Snake.points[i] = new Snakes.Point() { X = Snake.points[i - 1].X, Y = Snake.points[i - 1].Y };
-                            }
-                            else
-                            {
-                                int Speed = 10 + (int)Math.Round(Snake.points.Count / 20f);
-                                if (Speed > MaxSpeed) Speed = MaxSpeed;
-
-                                if (Snake.direction == Snakes.Direction.Right)
-                                    Snake.points[i] = new Snakes.Point() { X = Snake.points[i].X + Speed, Y = Snake.points[i].Y };
-                                else if (Snake.direction == Snakes.Direction.Down)
-                                    Snake.points[i] = new Snakes.Point() { X = Snake.points[i].X, Y = Snake.points[i].Y + Speed };
-                                else if (Snake.direction == Snakes.Direction.Up)
-                                    Snake.points[i] = new Snakes.Point() { X = Snake.points[i].X, Y = Snake.points[i].Y - Speed };
-                                else if (Snake.direction == Snakes.Direction.Left)
-                                    Snake.points[i] = new Snakes.Point() { X = Snake.points[i].X - Speed, Y = Snake.points[i].Y };
-                            }
-                        }
-
-                        // --- ПРОВЕРКА СТЕН ---
-                        if (Snake.points[0].X <= 0 || Snake.points[0].X >= 793)
-                        {
-                            Snake.GameOver = true;
-                        }
-                        else if (Snake.points[0].Y <= 0 || Snake.points[0].Y >= 420)
-                        {
-                            Snake.GameOver = true;
-                        }
-
-                        // --- ПРОВЕРКА САМОПЕРЕСЕЧЕНИЯ ---
-                        if (!Snake.GameOver && Snake.direction != Snakes.Direction.Start)
-                        {
-                            for (int i = 1; i < Snake.points.Count; i++)
-                            {
-                                if (Math.Abs(Snake.points[0].X - Snake.points[i].X) <= 1 &&
-                                    Math.Abs(Snake.points[0].Y - Snake.points[i].Y) <= 1)
+                                if (i != 0)
+                                    Snake.points[i] = new Snakes.Point() { X = Snake.points[i - 1].X, Y = Snake.points[i - 1].Y };
+                                else
                                 {
-                                    Snake.GameOver = true;
-                                    break;
+                                    int Speed = 10 + (int)Math.Round(Snake.points.Count / 20f);
+                                    if (Speed > MaxSpeed) Speed = MaxSpeed;
+
+                                    if (Snake.direction == Snakes.Direction.Right)
+                                        Snake.points[i] = new Snakes.Point() { X = Snake.points[i].X + Speed, Y = Snake.points[i].Y };
+                                    else if (Snake.direction == Snakes.Direction.Down)
+                                        Snake.points[i] = new Snakes.Point() { X = Snake.points[i].X, Y = Snake.points[i].Y + Speed };
+                                    else if (Snake.direction == Snakes.Direction.Up)
+                                        Snake.points[i] = new Snakes.Point() { X = Snake.points[i].X, Y = Snake.points[i].Y - Speed };
+                                    else if (Snake.direction == Snakes.Direction.Left)
+                                        Snake.points[i] = new Snakes.Point() { X = Snake.points[i].X - Speed, Y = Snake.points[i].Y };
                                 }
                             }
+
+                            // ПРОВЕРКА СТЕН
+                            if (Snake.points[0].X <= 0 || Snake.points[0].X >= 793) Snake.GameOver = true;
+                            else if (Snake.points[0].Y <= 0 || Snake.points[0].Y >= 420) Snake.GameOver = true;
+
+                            // CАМОПЕРЕСЕЧЕНИЕ
+                            if (!Snake.GameOver)
+                            {
+                                for (int i = 2; i < Snake.points.Count; i++) // Начинаем с 2!
+                                {
+                                    if (Math.Abs(Snake.points[0].X - Snake.points[i].X) <= 1 &&
+                                        Math.Abs(Snake.points[0].Y - Snake.points[i].Y) <= 1)
+                                    {
+                                        Snake.GameOver = true;
+                                        break;
+                                    }
+                                }
+                            }
+
+                            // ЯБЛОКO
+                            if (!Snake.GameOver &&
+                                Snake.points[0].X >= game.Points.X - 15 && Snake.points[0].X <= game.Points.X + 15 &&
+                                Snake.points[0].Y >= game.Points.Y - 15 && Snake.points[0].Y <= game.Points.Y + 15)
+                            {
+                                game.Points = new Snakes.Point(new Random().Next(10, 783), new Random().Next(10, 410));
+                                Snake.points.Add(new Snakes.Point() { X = Snake.points[Snake.points.Count - 1].X, Y = Snake.points[Snake.points.Count - 1].Y });
+
+                                LoadLeaders();
+                                Leaders.Add(new Leaders() { Name = User.Name, Points = Snake.points.Count - 3 });
+                                Leaders = Leaders.OrderByDescending(x => x.Points).ThenBy(x => x.Name).ToList();
+                                game.Top = Leaders.FindIndex(x => x.Points == Snake.points.Count - 3 && x.Name == User.Name) + 1;
+                            }
+
+                            Console.WriteLine($"[MOVE] {User.Name}: X={Snake.points[0].X}, Y={Snake.points[0].Y}, Dir={Snake.direction}");
                         }
-
-                        // --- ПОЕДАНИЕ ЯБЛОКА ---
-                        if (!Snake.GameOver &&
-                            Snake.points[0].X >= game.Points.X - 15 && Snake.points[0].X <= game.Points.X + 15 &&
-                            Snake.points[0].Y >= game.Points.Y - 15 && Snake.points[0].Y <= game.Points.Y + 15)
+                        catch (Exception ex)
                         {
-                            game.Points = new Snakes.Point(
-                                new Random().Next(10, 783),
-                                new Random().Next(10, 410));
-
-                            Snake.points.Add(new Snakes.Point()
-                            {
-                                X = Snake.points[Snake.points.Count - 1].X,
-                                Y = Snake.points[Snake.points.Count - 1].Y
-                            });
-
-                            LoadLeaders();
-                            Leaders.Add(new Leaders()
-                            {
-                                Name = User.Name,
-                                Points = Snake.points.Count - 3
-                            });
-                            Leaders = Leaders.OrderByDescending(x => x.Points).ThenBy(x => x.Name).ToList();
-
-                            game.Top = Leaders.FindIndex(x => x.Points == Snake.points.Count - 3 && x.Name == User.Name) + 1;
-                        }
-
-                        // --- ЗАПИСЬ РЕЗУЛЬТАТА ПРИ СМЕРТИ ---
-                        if (Snake.GameOver)
-                        {
-                            LoadLeaders();
-                            Leaders.Add(new Leaders()
-                            {
-                                Name = User.Name,
-                                Points = Snake.points.Count - 3
-                            });
-                            SaveLeaders();
+                            Console.WriteLine($"[ERROR] Ошибка у {User.Name}: {ex.Message}");
                         }
                     }
 
-                    // 3. Отправка данных клиентам
                     Send();
                 }
                 catch (Exception ex)
                 {
-                    Console.ForegroundColor = ConsoleColor.Red;
-                    Console.WriteLine("Ошибка в Timer: " + ex.Message);
+                    Console.WriteLine("[CRITICAL] Ошибка в Timer: " + ex.Message);
                 }
             }
         }

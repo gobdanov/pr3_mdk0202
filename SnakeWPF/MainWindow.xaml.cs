@@ -39,6 +39,7 @@ namespace SnakeWPF
         public ViewModelUserSettings ViewModelUserSettings = new ViewModelUserSettings();
 
         public ViewModelGames viewModelGames = null;
+        public List<ViewModelGames> allGames = null;
 
         public static IPAddress remoteIPAddress = IPAddress.Parse("127.0.0.1");
 
@@ -75,15 +76,14 @@ namespace SnakeWPF
         public void StartReceiver()
         {
             tRec = new Thread(new ThreadStart(Receiver));
-            tRec.IsBackground = true; // Чтобы приложение закрывалось корректно
+            tRec.IsBackground = true; 
             tRec.Start();
         }
 
         public void Receiver()
         {
             int port;
-            if (!int.TryParse(ViewModelUserSettings.Port, out port))
-                return;
+            if (!int.TryParse(ViewModelUserSettings.Port, out port)) return;
 
             receivingUdpClient = new UdpClient(port);
             IPEndPoint RemoteIpEndPoint = null;
@@ -96,17 +96,16 @@ namespace SnakeWPF
                     byte[] receiveBytes = receivingUdpClient.Receive(ref RemoteIpEndPoint);
                     string returnData = Encoding.UTF8.GetString(receiveBytes);
 
-                    // ЖЕСТКАЯ ПРОВЕРКА: если пакет не начинается с '{', это не JSON (например, эхо /start)
-                    if (string.IsNullOrWhiteSpace(returnData) || !returnData.TrimStart().StartsWith("{"))
+                    if (string.IsNullOrWhiteSpace(returnData) || !returnData.TrimStart().StartsWith("["))
                     {
                         Debug.WriteLine("Игнорируем не-JSON пакет: " + returnData);
                         continue;
                     }
 
-                    ViewModelGames parsed = null;
+                    List<ViewModelGames> parsedList = null;
                     try
                     {
-                        parsed = JsonConvert.DeserializeObject<ViewModelGames>(returnData);
+                        parsedList = JsonConvert.DeserializeObject<List<ViewModelGames>>(returnData);
                     }
                     catch (JsonException jsonEx)
                     {
@@ -114,8 +113,7 @@ namespace SnakeWPF
                         continue;
                     }
 
-                    if (parsed?.SnakesPlayers == null)
-                        continue;
+                    if (parsedList == null) continue;
 
                     if (!gameOpened)
                     {
@@ -123,10 +121,13 @@ namespace SnakeWPF
                         gameOpened = true;
                     }
 
-                    viewModelGames = parsed;
+                    allGames = parsedList;
 
-                    if (viewModelGames.SnakesPlayers.GameOver)
+                    var myGame = allGames.Find(x => x.Name == ViewModelUserSettings.Name);
+
+                    if (myGame != null && myGame.SnakesPlayers.GameOver)
                     {
+                        viewModelGames = myGame; 
                         Dispatcher.Invoke(() => OpenPage(new Pages.EndGame()));
                         break;
                     }
@@ -135,18 +136,13 @@ namespace SnakeWPF
                         Dispatcher.Invoke(() => Game.CreateUI());
                     }
                 }
-                catch (ObjectDisposedException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine("Ошибка в Receiver: " + ex.Message);
-                }
+                catch (ObjectDisposedException) { break; }
+                catch (Exception ex) { Debug.WriteLine("Ошибка в Receiver: " + ex.Message); }
             }
         }
         public static void Send(string datagram)
         {
+
             UdpClient sender = new UdpClient();
             IPEndPoint endPoint = new IPEndPoint(remoteIPAddress, remotePort);
 
@@ -167,21 +163,27 @@ namespace SnakeWPF
         }
         private void EventKeyUp(object sender, KeyEventArgs e)
         {
+
             if (!string.IsNullOrEmpty(ViewModelUserSettings.IPAddress) &&
                 !string.IsNullOrEmpty(ViewModelUserSettings.Port) &&
-                (viewModelGames != null && !viewModelGames.SnakesPlayers.GameOver))
+                MainWindow.mainWindow.allGames != null) 
             {
                 if (e.Key == Key.Up)
+                {
                     Send($"Up|{JsonConvert.SerializeObject(ViewModelUserSettings)}");
-
+                }
                 else if (e.Key == Key.Down)
+                {
                     Send($"Down|{JsonConvert.SerializeObject(ViewModelUserSettings)}");
-
+                }
                 else if (e.Key == Key.Left)
+                {
                     Send($"Left|{JsonConvert.SerializeObject(ViewModelUserSettings)}");
-
+                }
                 else if (e.Key == Key.Right)
+                {
                     Send($"Right|{JsonConvert.SerializeObject(ViewModelUserSettings)}");
+                }
             }
         }
         private void QuitApplication(object sender, System.ComponentModel.CancelEventArgs e)

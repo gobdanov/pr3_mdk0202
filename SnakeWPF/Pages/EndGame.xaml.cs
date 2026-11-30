@@ -12,16 +12,16 @@ namespace SnakeWPF.Pages
         {
             InitializeComponent();
 
-            var vmg = MainWindow.mainWindow.viewModelGames;
+            // Ищем свою змейку по имени
+            var myGame = MainWindow.mainWindow.allGames?.Find(x => x.Name == MainWindow.mainWindow.ViewModelUserSettings.Name);
 
             name.Content = MainWindow.mainWindow.ViewModelUserSettings.Name;
-            top.Content = vmg?.Top ?? 0;
-            glasses.Content = vmg?.SnakesPlayers?.points != null
-                ? $"{vmg.SnakesPlayers.points.Count - 3} glasses"
+            top.Content = myGame?.Top ?? 0;
+            glasses.Content = myGame?.SnakesPlayers?.points != null
+                ? $"{myGame.SnakesPlayers.points.Count - 3} glasses"
                 : "0 glasses";
 
             MainWindow.mainWindow.receivingUdpClient?.Close();
-            MainWindow.mainWindow.viewModelGames = null;
         }
 
         private void OpenHome(object sender, RoutedEventArgs e)

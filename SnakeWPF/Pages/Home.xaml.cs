@@ -17,9 +17,6 @@ namespace SnakeWPF.Pages
         }
         private void StartGame(object sender, RoutedEventArgs e)
         {
-            // В Home.StartGame:
-            MainWindow.remotePort = 5001; // Сервер всегда на 5001
-            MainWindow.mainWindow.ViewModelUserSettings.Port = port.Text; // Порт клиента (5000 или 5002)
             if (MainWindow.mainWindow.receivingUdpClient != null)
                 MainWindow.mainWindow.receivingUdpClient.Close();
 
@@ -37,19 +34,20 @@ namespace SnakeWPF.Pages
                 return;
             }
 
-            // Клиент слушает на СВОЕМ порту (UserPort)
+            // 1. Сначала записываем настройки клиента
             MainWindow.mainWindow.ViewModelUserSettings.IPAddress = ip.Text;
             MainWindow.mainWindow.ViewModelUserSettings.Port = port.Text;
             MainWindow.mainWindow.ViewModelUserSettings.Name = name.Text;
 
-            // Сервер находится на 127.0.0.1:5001 (ЗАХАРДКОДЬ или добавь поле)
+            // 2. Сервер всегда на 5001
             MainWindow.remoteIPAddress = UserIPAddress;
-            MainWindow.remotePort = 5001; // <-- ВАЖНО: отправляем на сервер (5001), а не на свой порт!
+            MainWindow.remotePort = 5001;
 
             MainWindow.mainWindow.viewModelGames = null;
+            MainWindow.mainWindow.allGames = null;
 
+            // 3. Запускаем поток и отправляем старт
             MainWindow.mainWindow.StartReceiver();
-
             MainWindow.Send("/start|" + JsonConvert.SerializeObject(MainWindow.mainWindow.ViewModelUserSettings));
         }
     }

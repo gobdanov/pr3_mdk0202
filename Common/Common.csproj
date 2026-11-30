@@ -46,6 +46,7 @@
     <Compile Include="Classes\Snakes.cs" />
     <Compile Include="Classes\ViewModelGames.cs" />
     <Compile Include="Classes\ViewModelUserSettings.cs" />
+    <Compile Include="Classes\ViewModelWorld.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

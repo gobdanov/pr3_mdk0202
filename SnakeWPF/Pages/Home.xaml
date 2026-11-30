@@ -57,7 +57,7 @@
                          Margin="95,95,0,0"
                          Width="165"
                          Height="28"
-                         Text="192.168.0.107"
+                         Text="127.0.0.1"
                          HorizontalAlignment="Left"
                          VerticalAlignment="Top"
                          VerticalContentAlignment="Center"
